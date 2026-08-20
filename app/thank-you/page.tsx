@@ -12,7 +12,7 @@ import { useSearchParams } from "next/navigation";
      ?from=banner|popup     -> shown in the "slate" detail strip
    ========================================================= */
 
-const WHATSAPP_NUMBER = "919999999999"; // <- replace with the studio number (country code, no +)
+const WHATSAPP_NUMBER = "+918281610051"; // <- replace with the studio number (country code, no +)
 const STUDIO_EMAIL = "hello@21fiftyone.com";
 
 const NEXT_STEPS = [
