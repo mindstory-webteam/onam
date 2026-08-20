@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import Script from "next/script";
 
 import About1 from "@/component/About1";
@@ -149,3 +150,19 @@ export default function Home() {
     </div>
   );
 }
+=======
+import Image from "next/image";
+import OnamHeroBanner from "./component/Onamherobanner";
+import OnamProgramme from "./component/OnamProgramme";
+
+export default function Home() {
+  return (
+    <div>
+        <OnamProgramme/>
+      <OnamHeroBanner/>
+    
+
+    </div>
+  );
+}
+>>>>>>> f57a0649ac636ecde1c97cbc3de15df82fb57b05

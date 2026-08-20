@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+<<<<<<< HEAD
 import path from "path";
 
 const nextConfig: NextConfig = {
@@ -29,3 +30,11 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+=======
+
+const nextConfig: NextConfig = {
+  /* config options here */
+};
+
+export default nextConfig;
+>>>>>>> f57a0649ac636ecde1c97cbc3de15df82fb57b05
