@@ -29,6 +29,10 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     "**/*.mts"
+<<<<<<< HEAD
+, "component/ServicesSection.jsx"  ],
+=======
   ],
+>>>>>>> f57a0649ac636ecde1c97cbc3de15df82fb57b05
   "exclude": ["node_modules"]
 }
