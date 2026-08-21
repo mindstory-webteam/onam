@@ -1,12 +1,33 @@
 "use client";
 
 /**
- * OnamHero.tsx — pot-only edition
+ * OnamHero.tsx — pot-only edition (uriyadi stick update)
  * ------------------------------------------------------------------
- * HANGING POT → click → CRACK + BURST → FULL-SCREEN REVEAL VIDEO → POSTER
+ * HANGING POT (slow swing) → click → STICK HITS → CRACK + BURST
+ * (flowers spill out) → FULL-SCREEN REVEAL VIDEO → POSTER
  * (with falling petals over the poster).
  *
- * No countdown, no background video, no typography/logo strip.
+ * NEW IN THIS VERSION
+ *  • Pot swings slowly on its ropes (pendulum) while it waits.
+ *  • "Happy Onam" wish text (bottom-left).
+ *  • Right-side pill that loops between a label and an arrow; clicking
+ *    scrolls smoothly to the OnamProgramme section (#programme).
+ *  • Desktop: the cursor becomes an uriyadi stick; clicking the pot swings
+ *    the stick and breaks the pot.
+ *  • Mobile: tapping the pot makes a stick fly in from the right and hit it.
+ *  • Flowers sit inside the pot (peeking from the mouth) and spill out on
+ *    the break.
+ *  • Bottom-left wish hides the moment the pot is struck; a centred
+ *    "Happy Onam!" greeting flashes over the burst; the reveal video plays
+ *    WITHOUT sound; a background song plays with a mute/unmute button.
+ *
+ *  • Background song is shared with the preloader (see onamMusic.ts) so it
+ *    starts under the loader and the mute button here controls it.
+ *  • The stick cursor only appears when the pointer is near the pot; away
+ *    from it the normal cursor is shown.
+ *  • Colour theme now matches OnamPreloader: pookalam green ground, deep
+ *    red, marigold orange, turmeric yellow, jasmine white.
+ *
  * Dependencies: react, gsap, tailwindcss
  * ------------------------------------------------------------------
  */
@@ -19,6 +40,7 @@ import React, {
   useState,
 } from "react";
 import gsap from "gsap";
+import { onamMusic } from "../component/Onammusic";
 
 /* ================================================================== */
 /*  CONFIG — desktop and mobile are fully separate                    */
@@ -42,7 +64,7 @@ export const ONAM_DEVICE: Record<"desktop" | "mobile", OnamDeviceConfig> = {
   mobile: {
     video: "/videos/mobile.mp4",
     revealVideo: "/videos/revaling-mob.mp4",
-    finalPoster: "/images/onam-poster-mobile.jpg",
+    finalPoster: "/img/mob.png",
   },
 };
 
@@ -56,6 +78,21 @@ export const ONAM_SHARED = {
   crackButtonLabel: "Crack the pot",
   potReadyLabel: "The moment has arrived",
   ariaLabel: "Onam Festival Kerala 2026",
+  /** Wish text shown at the bottom-left. */
+  wishTitle: "Happy Onam!",
+  wishSub: "Wishing you joy, colour and a table full of sadhya",
+  /** Label that loops with the arrow inside the right-side pill. */
+  navLabel: "See the programme",
+  /** id of the OnamProgramme section to scroll to. */
+  programmeId: "programme",
+  /** Background song (mp3). Starts on first tap/click if autoplay is blocked. */
+  bgMusic: "/song/onam.mp4",
+  bgMusicVolume: 0.55,
+  /** Centred greeting shown right after the pot breaks. */
+  greetTitle: "Happy Onam!",
+  greetSub: "Onashamsakal",
+  muteLabel: "Mute music",
+  unmuteLabel: "Unmute music",
 } as const;
 
 /* ================================================================== */
@@ -87,6 +124,22 @@ export interface OnamHeroProps {
   onRevealComplete?: () => void;
   /** Supporting sans-serif font family (button + label). */
   bodyFont?: string;
+  /** Script face for the "Happy Onam!" wish. */
+  scriptFont?: string;
+  /** Wish text. */
+  wishTitle?: string;
+  wishSub?: string;
+  /** Label for the right-side navigation pill. */
+  navLabel?: string;
+  /** id of the section the nav pill scrolls to. */
+  programmeId?: string;
+  /** Background song. Pass "" to disable music + the mute button. */
+  bgMusic?: string;
+  /** 0–1 */
+  bgMusicVolume?: number;
+  /** Centred greeting shown right after the pot breaks. */
+  greetTitle?: string;
+  greetSub?: string;
   /** Extra classes for the outer <section>. */
   className?: string;
 }
@@ -108,17 +161,24 @@ interface Petal {
 /*  TOKENS                                                            */
 /* ================================================================== */
 
+/** Shared with OnamPreloader so the loader dissolves into a matching hero. */
 const PALETTE = {
-  jasmine: "#FBF6EA",
-  cream: "#F1E3C2",
-  marigold: "#E9A93A",
-  saffron: "#D9782A",
-  vermilion: "#C8412B",
-  lotus: "#E89BB2",
+  jasmine: "#FBF7EE", // white petals
+  cream: "#F4E9CC",
+  marigold: "#F7C21A", // turmeric-yellow centre
+  saffron: "#F26A1B", // orange petals
+  vermilion: "#A3192E", // deep-red outer disc
+  vermilionDeep: "#7C0F22",
+  lotus: "#FF8A3C",
+  green: "#6FB93C",
+  greenDeep: "#4E9A2A",
   clay: "#8B4A2B",
   clayDark: "#4A2414",
-  ink: "#0B1410",
+  ink: "#1A2A12", // leaf-dark green (replaces the old near-black)
 } as const;
+
+/** "rgba(26,42,18,a)" — PALETTE.ink with alpha, for glassy pills/overlays. */
+const inkA = (a: number) => `rgba(26,42,18,${a})`;
 
 const PETAL_COLORS = [
   PALETTE.jasmine,
@@ -126,7 +186,7 @@ const PETAL_COLORS = [
   PALETTE.marigold,
   PALETTE.saffron,
   PALETTE.lotus,
-  "#F2C14E",
+  PALETTE.vermilion,
   "#FFFFFF",
 ];
 
@@ -139,8 +199,6 @@ const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 /** Subscribes to a media query; SSR-safe (returns `fallback` on the server). */
 export function useMediaQuery(query: string, fallback = false): boolean {
-  // Start with `fallback` on BOTH server and first client render so the
-  // hydrated markup matches; the real value is applied right after mount.
   const [matches, setMatches] = useState<boolean>(fallback);
 
   useEffect(() => {
@@ -148,7 +206,6 @@ export function useMediaQuery(query: string, fallback = false): boolean {
     const mql = window.matchMedia(query);
     const handler = (e: MediaQueryListEvent) => setMatches(e.matches);
     setMatches(mql.matches);
-    // Modern API with legacy fallback.
     if (typeof mql.addEventListener === "function") {
       mql.addEventListener("change", handler);
       return () => mql.removeEventListener("change", handler);
@@ -160,7 +217,6 @@ export function useMediaQuery(query: string, fallback = false): boolean {
   return matches;
 }
 
-
 /* ================================================================== */
 /*  HELPERS                                                           */
 /* ================================================================== */
@@ -169,7 +225,6 @@ export function useMediaQuery(query: string, fallback = false): boolean {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 function generatePetals(count: number, seed = 1): Petal[] {
-  // Tiny seeded PRNG so SSR/CSR markup stays identical.
   let s = seed;
   const rand = () => {
     s = (s * 9301 + 49297) % 233280;
@@ -196,24 +251,10 @@ const PETAL_SHAPES: React.CSSProperties[] = [
   { borderRadius: "50% 50% 50% 50% / 70% 70% 30% 30%" },
 ];
 
-
 /* ================================================================== */
 /*  SUB-COMPONENTS                                                    */
 /* ================================================================== */
 
-/**
- * Hanging Onam pot — pure SVG, no image asset needed.
- *
- * A brass kalash with a kasavu (cream + gold) cloth band, marigold garland and
- * jasmine strands, suspended from the top of the screen by three ropes tied
- * with a marigold cluster. The body is rendered twice: once as a solid base
- * (data-pot-base) so no seams are visible, and once cut into shards
- * (data-shard) via clip-paths. On the break, the base is hidden and the shards
- * are thrown outward from POT_CENTER while golden light (data-pot-light)
- * floods out.
- *
- * viewBox 0 0 300 520 — ropes start at y=0 so the pot hangs from the top edge.
- */
 const POT_CENTER = { x: 150, y: 318 };
 
 /** Jagged wedge regions covering the body; edges double as crack lines. */
@@ -235,12 +276,32 @@ const POT_CRACKS = [
   "M150 318 L115 335 L42 330",
 ];
 
-const GARLAND_COLORS = ["#F6A21B", "#FFD23A", "#C8412B", "#F6A21B", "#FFD23A"];
+const GARLAND_COLORS = [PALETTE.saffron, PALETTE.marigold, PALETTE.vermilion, PALETTE.saffron, PALETTE.jasmine];
+
+/** Flowers packed inside the pot — peek out of the mouth, spill out on the break. */
+const INNER_FLOWERS = [
+  { x: 128, y: 226, r: 9, c: "#F6A21B" },
+  { x: 150, y: 220, r: 11, c: "#E8611F" },
+  { x: 172, y: 226, r: 9, c: "#FFD23A" },
+  { x: 139, y: 212, r: 7, c: "#C8412B" },
+  { x: 161, y: 211, r: 7, c: "#E89BB2" },
+  { x: 116, y: 222, r: 6, c: "#FFFDF5" },
+  { x: 184, y: 222, r: 6, c: "#FFFDF5" },
+  { x: 150, y: 206, r: 5, c: "#FFFDF5" },
+  // hidden deeper inside — only seen when they fly out
+  { x: 130, y: 300, r: 12, c: "#F6A21B" },
+  { x: 170, y: 300, r: 12, c: "#FFD23A" },
+  { x: 150, y: 330, r: 13, c: "#E8611F" },
+  { x: 120, y: 340, r: 9, c: "#E89BB2" },
+  { x: 180, y: 340, r: 9, c: "#C8412B" },
+  { x: 150, y: 365, r: 10, c: "#FFFDF5" },
+  { x: 105, y: 312, r: 8, c: "#FFFDF5" },
+  { x: 195, y: 312, r: 8, c: "#FFD23A" },
+];
 
 const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
-  // Garland positions around the rim (ellipse cx150 cy238 rx100 ry16)
   const garland = Array.from({ length: 13 }, (_, i) => {
-    const t = Math.PI * (i / 12); // front half only
+    const t = Math.PI * (i / 12);
     return {
       x: r2(150 - Math.cos(t) * 100),
       y: r2(238 + Math.sin(t) * 16),
@@ -293,18 +354,12 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
             <feGaussianBlur stdDeviation="8" />
           </filter>
 
-          {/* The brass body artwork, drawn once and reused by base + shards */}
           <g id="onam-body-art">
             <ellipse cx="150" cy="330" rx="112" ry="102" fill="url(#onam-brass)" />
-            {/* kasavu cloth band */}
-            <path
-              d="M40 332 Q150 350 260 332 L256 384 Q150 406 44 384 Z"
-              fill="url(#onam-kasavu)"
-            />
+            <path d="M40 332 Q150 350 260 332 L256 384 Q150 406 44 384 Z" fill="url(#onam-kasavu)" />
             <path d="M42 346 Q150 364 258 346" stroke="#D9A441" strokeWidth="4" fill="none" />
             <path d="M44 374 Q150 392 256 374" stroke="#D9A441" strokeWidth="6" fill="none" />
             <path d="M46 362 Q150 380 254 362" stroke="#D9A441" strokeWidth="1.5" fill="none" opacity="0.7" />
-            {/* brass highlight */}
             <ellipse cx="98" cy="292" rx="16" ry="40" fill="#FFF6D6" opacity="0.35" transform="rotate(-18 98 292)" />
           </g>
 
@@ -315,7 +370,7 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
           ))}
         </defs>
 
-        {/* ---------- Ropes (hang from the very top) ---------- */}
+        {/* ---------- Ropes ---------- */}
         <g data-rope strokeLinecap="round" fill="none">
           {[
             "M150 0 C150 60 70 150 64 236",
@@ -327,7 +382,6 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
               <path d={d} stroke="#6A4820" strokeWidth="6" strokeDasharray="3 6" opacity="0.5" />
             </g>
           ))}
-          {/* knot cluster: leaves + marigolds */}
           <path d="M150 92 Q118 96 104 118 Q132 120 150 100 Z" fill="#2F7A2B" stroke="none" />
           <path d="M150 92 Q182 96 196 118 Q168 120 150 100 Z" fill="#3F9A37" stroke="none" />
           <circle cx="150" cy="68" r="17" fill="#F6A21B" stroke="none" />
@@ -336,7 +390,7 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
           <circle cx="150" cy="96" r="8" fill="#F6A21B" stroke="none" opacity="0.8" />
         </g>
 
-        {/* ---------- Inner golden light (hidden until the break) ---------- */}
+        {/* ---------- Inner golden light ---------- */}
         <ellipse
           data-pot-light
           cx={POT_CENTER.x}
@@ -348,10 +402,20 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
           opacity="0"
         />
 
-        {/* ---------- Solid body (hides seams until the break) ---------- */}
+        {/* ---------- Flowers hidden deep inside (fly out on the break) ---------- */}
+        <g data-inner-group>
+          {INNER_FLOWERS.slice(8).map((f, i) => (
+            <g key={`in-${i}`} data-inner data-cx={f.x} data-cy={f.y} opacity="0">
+              <circle cx={f.x} cy={f.y} r={f.r} fill={f.c} />
+              <circle cx={f.x} cy={f.y} r={r2(f.r * 0.5)} fill="#fff" opacity="0.25" />
+            </g>
+          ))}
+        </g>
+
+        {/* ---------- Solid body ---------- */}
         <use href="#onam-body-art" data-pot-base />
 
-        {/* ---------- Shards (same artwork, clipped into wedges) ---------- */}
+        {/* ---------- Shards ---------- */}
         {POT_SHARDS.map((s) => (
           <g key={s.id} data-shard data-cx={s.cx} data-cy={s.cy} clipPath={`url(#onam-clip-${s.id})`}>
             <use href="#onam-body-art" />
@@ -365,6 +429,19 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
           <ellipse cx="150" cy="231" rx="40" ry="7" fill="#6E4410" />
         </g>
 
+        {/* ---------- Flowers peeking out of the mouth ---------- */}
+        <g data-inner-group>
+          {INNER_FLOWERS.slice(0, 8).map((f, i) => (
+            <g key={`peek-${i}`} data-inner data-cx={f.x} data-cy={f.y}>
+              <circle cx={f.x} cy={f.y} r={f.r} fill={f.c} />
+              <circle cx={f.x} cy={f.y} r={r2(f.r * 0.5)} fill="#fff" opacity="0.25" />
+            </g>
+          ))}
+          {/* a couple of leaves between the flowers */}
+          <path data-inner data-cx="125" data-cy="218" d="M122 228 Q108 218 114 204 Q126 212 122 228 Z" fill="#3F9A37" />
+          <path data-inner data-cx="176" data-cy="218" d="M178 228 Q192 218 186 204 Q174 212 178 228 Z" fill="#2F7A2B" />
+        </g>
+
         {/* ---------- Marigold garland around the neck ---------- */}
         {garland.map((f, i) => (
           <g key={i} data-shard data-cx={f.x} data-cy={f.y}>
@@ -372,7 +449,6 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
             <circle cx={f.x} cy={f.y} r={r2(f.r * 0.55)} fill="#FFFFFF" opacity="0.22" />
           </g>
         ))}
-        {/* leaves tucked into the garland */}
         {[70, 150, 230].map((x, i) => (
           <path
             key={i}
@@ -383,7 +459,6 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
             fill={i % 2 ? "#2F7A2B" : "#3F9A37"}
           />
         ))}
-        {/* jasmine strands */}
         {jasmineStrands.map((x, i) => (
           <g key={i} data-shard data-cx={x} data-cy={290}>
             {Array.from({ length: 6 }, (_, j) => (
@@ -403,7 +478,7 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
           <circle cx="150" cy="438" r="7" fill="#FFC83A" opacity="0.8" />
         </g>
 
-        {/* ---------- Cracks (follow the shard seams) ---------- */}
+        {/* ---------- Cracks ---------- */}
         <g data-cracks stroke={PALETTE.jasmine} strokeLinecap="round" fill="none" filter="url(#onam-glow)">
           {POT_CRACKS.map((d, i) => (
             <path key={i} data-crack d={d} strokeWidth={i < 3 ? 2.4 : 1.8} />
@@ -414,6 +489,41 @@ const ClayPot: React.FC<{ sizeClass: string }> = ({ sizeClass }) => {
   );
 };
 
+/**
+ * Uriyadi stick — a wooden rod with a kasavu grip.
+ * Drawn with the hitting tip at (0,0) and the handle running down-right, so
+ * that the cursor hotspot / the point of impact is the tip.
+ */
+const Stick: React.FC<{ className?: string }> = ({ className = "" }) => (
+  <svg viewBox="0 0 90 230" className={className} aria-hidden="true">
+    <defs>
+      {/* lacquered deep-red shaft — same red as the pookalam's outer ring */}
+      <linearGradient id="onam-stick-wood" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stopColor={PALETTE.vermilionDeep} />
+        <stop offset="45%" stopColor="#C72A44" />
+        <stop offset="100%" stopColor={PALETTE.vermilionDeep} />
+      </linearGradient>
+    </defs>
+    <g transform="rotate(22 45 0)">
+      <rect x="36" y="0" width="18" height="230" rx="9" fill="url(#onam-stick-wood)" />
+      {/* highlight */}
+      <path d="M41 18 Q43 80 40 140 Q39 190 42 222" stroke={PALETTE.jasmine} strokeWidth="1.2" fill="none" opacity="0.35" />
+      {/* orange bands along the shaft */}
+      {[60, 100].map((y) => (
+        <rect key={y} x="36" y={y} width="18" height="5" fill={PALETTE.saffron} />
+      ))}
+      {/* jasmine grip with turmeric-yellow stripes */}
+      <rect x="34" y="150" width="22" height="58" rx="4" fill={PALETTE.jasmine} />
+      {[158, 170, 182, 194].map((y) => (
+        <rect key={y} x="34" y={y} width="22" height="4" fill={PALETTE.marigold} />
+      ))}
+      {/* marigold head on the tip */}
+      <circle cx="45" cy="8" r="11" fill={PALETTE.marigold} />
+      <circle cx="45" cy="8" r="6" fill={PALETTE.saffron} />
+      <circle cx="45" cy="8" r="2.5" fill={PALETTE.jasmine} />
+    </g>
+  </svg>
+);
 
 /* ================================================================== */
 /*  MAIN COMPONENT                                                    */
@@ -425,13 +535,22 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   poster,
   desktopRevealVideo = ONAM_DEVICE.desktop.revealVideo,
   mobileRevealVideo = ONAM_DEVICE.mobile.revealVideo,
-  revealVideoMuted = false,
+  revealVideoMuted = true,
   revealVideoLoop = false,
   desktopFinalPoster = ONAM_DEVICE.desktop.finalPoster,
   mobileFinalPoster = ONAM_DEVICE.mobile.finalPoster,
   onPosterShown,
   onRevealComplete,
   bodyFont = '"Manrope", "Inter", system-ui, sans-serif',
+  scriptFont = '"Great Vibes", "Allura", "Dancing Script", cursive',
+  wishTitle = ONAM_SHARED.wishTitle,
+  wishSub = ONAM_SHARED.wishSub,
+  navLabel = ONAM_SHARED.navLabel,
+  programmeId = ONAM_SHARED.programmeId,
+  bgMusic = ONAM_SHARED.bgMusic,
+  bgMusicVolume = ONAM_SHARED.bgMusicVolume,
+  greetTitle = ONAM_SHARED.greetTitle,
+  greetSub = ONAM_SHARED.greetSub,
   className = "",
 }) => {
   /* -------------------------- environment -------------------------- */
@@ -447,6 +566,10 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   const [isExploding, setIsExploding] = useState(false);
   const [isRevealed, setIsRevealed] = useState(false);
   const [isPosterShown, setIsPosterShown] = useState(false);
+  const [isHitting, setIsHitting] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [isNearPot, setIsNearPot] = useState(false);
   const hasCrackedRef = useRef(false);
 
   /* -------------------------- refs -------------------------- */
@@ -462,6 +585,12 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   const flashRef = useRef<HTMLDivElement>(null);
   const posterRef = useRef<HTMLDivElement>(null);
   const burstRef = useRef<HTMLDivElement>(null);
+  const cursorStickRef = useRef<HTMLDivElement>(null);
+  const mobileStickRef = useRef<HTMLDivElement>(null);
+  const wishRef = useRef<HTMLDivElement>(null);
+  const navTextRef = useRef<HTMLSpanElement>(null);
+  const navArrowRef = useRef<HTMLSpanElement>(null);
+  const greetRef = useRef<HTMLDivElement>(null);
 
   /* -------------------------- derived data -------------------------- */
   const petals = useMemo(
@@ -470,8 +599,12 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   );
   const burstCount = isMobile ? 42 : 70;
 
+  // Stick cursor only on devices with a real pointer, and only while hovering near the pot.
+  const stickEnabled = !isMobile && !prefersReducedMotion && isPotReady && !isExploding;
+  const useStickCursor = stickEnabled && isNearPot;
+
   /* ================================================================ */
-  /*  BACKGROUND VIDEO: reload when the source changes (matchMedia)     */
+  /*  BACKGROUND VIDEO                                                  */
   /* ================================================================ */
   useEffect(() => {
     const v = videoRef.current;
@@ -480,6 +613,23 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     const p = v.play();
     if (p && typeof p.catch === "function") p.catch(() => undefined);
   }, [videoSrc]);
+
+  /* ================================================================ */
+  /*  BACKGROUND MUSIC — shared player (started by the preloader)       */
+  /* ================================================================ */
+  useEffect(() => {
+    if (!bgMusic) return;
+    // No-op if the preloader already started it; otherwise starts here.
+    onamMusic.start(bgMusic, bgMusicVolume);
+    return onamMusic.subscribe(({ playing, muted }) => {
+      setIsMusicPlaying(playing);
+      setIsMuted(muted);
+    });
+  }, [bgMusic, bgMusicVolume]);
+
+  const toggleMute = useCallback(() => {
+    onamMusic.toggleMuted();
+  }, []);
 
   /* ================================================================ */
   /*  PETALS                                                            */
@@ -493,8 +643,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         const p = petals[i];
         if (!p) return;
         gsap.set(el, { y: -40, x: 0, rotation: p.rotation, opacity: 0 });
-
-        // Vertical fall
         gsap.to(el, {
           y: () => window.innerHeight + 60,
           duration: p.duration,
@@ -503,7 +651,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
           ease: "none",
           onRepeat: () => gsap.set(el, { y: -40 }),
         });
-        // Horizontal sway
         gsap.to(el, {
           x: p.drift,
           duration: 3 + Math.abs(p.drift) / 60,
@@ -512,7 +659,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
           yoyo: true,
           ease: "sine.inOut",
         });
-        // Tumble
         gsap.to(el, {
           rotation: `+=${p.drift > 0 ? 360 : -360}`,
           duration: p.duration * 0.8,
@@ -520,7 +666,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
           repeat: -1,
           ease: "none",
         });
-        // Fade in
         gsap.to(el, { opacity: p.opacity, duration: 1.5, delay: p.delay, ease: "power1.out" });
       });
     }, petalsRef);
@@ -529,7 +674,96 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   }, [petals]);
 
   /* ================================================================ */
-  /*  STAGE 1 — countdown hits zero: pot appears and waits              */
+  /*  WISH TEXT + NAV PILL (label ⇄ arrow loop)                         */
+  /* ================================================================ */
+  useEffect(() => {
+    const wish = wishRef.current;
+    const text = navTextRef.current;
+    const arrow = navArrowRef.current;
+    if (!wish || !text || !arrow) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(wish, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 1.2, delay: 1.0, ease: "power3.out" });
+
+      if (prefersReducedMotion) {
+        gsap.set(text, { opacity: 1 });
+        gsap.set(arrow, { opacity: 0 });
+        return;
+      }
+
+      // Looping swap: label shows, slides up & out; arrow slides in, bobs, slides out; repeat.
+      gsap.set(arrow, { opacity: 0, y: 10 });
+      const loop = gsap.timeline({ repeat: -1, repeatDelay: 0.2, delay: 1.8 });
+      loop
+        .to({}, { duration: 2.4 }) // hold label
+        .to(text, { opacity: 0, y: -10, duration: 0.4, ease: "power2.in" })
+        .fromTo(arrow, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, "-=0.1")
+        .to(arrow, { y: 5, duration: 0.5, repeat: 3, yoyo: true, ease: "sine.inOut" })
+        .to(arrow, { opacity: 0, y: -10, duration: 0.4, ease: "power2.in" })
+        .fromTo(text, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" }, "-=0.1");
+    }, wish.parentElement ?? undefined);
+
+    return () => ctx.revert();
+  }, [prefersReducedMotion]);
+
+  const scrollToProgramme = useCallback(() => {
+    const target = document.getElementById(programmeId);
+    if (target) {
+      target.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "start" });
+    } else {
+      window.scrollTo({ top: window.innerHeight, behavior: prefersReducedMotion ? "auto" : "smooth" });
+    }
+  }, [programmeId, prefersReducedMotion]);
+
+  /* ================================================================ */
+  /*  STICK CURSOR (desktop) — follows the pointer, only near the pot    */
+  /* ================================================================ */
+  useEffect(() => {
+    const section = sectionRef.current;
+    const stick = cursorStickRef.current;
+    const pot = potRef.current;
+    if (!section || !stick || !pot || !stickEnabled) {
+      setIsNearPot(false);
+      return;
+    }
+
+    const REACH = 140; // px around the pot's box where the stick appears
+    const xTo = gsap.quickTo(stick, "x", { duration: 0.18, ease: "power3.out" });
+    const yTo = gsap.quickTo(stick, "y", { duration: 0.18, ease: "power3.out" });
+    let near = false;
+
+    const setNear = (n: boolean) => {
+      if (n === near) return;
+      near = n;
+      setIsNearPot(n);
+      gsap.to(stick, { autoAlpha: n ? 1 : 0, scale: n ? 1 : 0.8, duration: 0.25, overwrite: "auto" });
+    };
+
+    const onMove = (e: PointerEvent) => {
+      xTo(e.clientX);
+      yTo(e.clientY);
+      const r = pot.getBoundingClientRect();
+      const inside =
+        e.clientX > r.left - REACH &&
+        e.clientX < r.right + REACH &&
+        e.clientY > r.top - REACH * 0.5 &&
+        e.clientY < r.bottom + REACH;
+      setNear(inside);
+    };
+    const onLeave = () => setNear(false);
+
+    gsap.set(stick, { autoAlpha: 0, scale: 0.8, rotation: 0, transformOrigin: "0% 0%" });
+    section.addEventListener("pointermove", onMove);
+    section.addEventListener("pointerleave", onLeave);
+    return () => {
+      section.removeEventListener("pointermove", onMove);
+      section.removeEventListener("pointerleave", onLeave);
+      gsap.to(stick, { autoAlpha: 0, duration: 0.2 });
+    };
+  }, [stickEnabled]);
+
+  /* ================================================================ */
+  /*  STAGE 1 — pot hangs in and waits (slow pendulum swing)            */
   /* ================================================================ */
   const runPotEntrance = useCallback(() => {
     const stage = potStageRef.current;
@@ -558,11 +792,7 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     gsap.set(button, { opacity: 0, y: 16 });
 
     const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
-
-    // Backdrop settles in
     tl.to(overlay, { opacity: 1, duration: 0.8, ease: "power2.inOut" });
-
-    // Pot lowers in on its ropes and settles with a gentle swing
     tl.to(pot, { yPercent: 0, opacity: 1, duration: 1.4, ease: "elastic.out(1, 0.55)" }, "-=0.2");
     tl.fromTo(pot, { rotation: -6 }, { rotation: 0, duration: 1.6, ease: "elastic.out(1, 0.4)" }, "<0.1");
     tl.to(
@@ -573,18 +803,26 @@ const OnamHero: React.FC<OnamHeroProps> = ({
       },
       "-=0.5"
     );
-    // Button invites the click
     tl.to(button, { opacity: 1, y: 0, duration: 0.7 }, "-=0.3");
 
-    // Idle: slow swing + breathing glow until the pot is cracked
+    // Idle: slow pendulum swing from the rope knot + breathing glow.
     tl.add(() => {
-      potGlowTweenRef.current = gsap.timeline({ repeat: -1, yoyo: true })
-        .to(pot, { rotation: 2.2, duration: 2.2, ease: "sine.inOut" })
+      const idle = gsap.timeline({ repeat: -1 });
+      idle
+        .to(pot, { rotation: 4.5, duration: 2.6, ease: "sine.inOut" })
+        .to(pot, { rotation: -4.5, duration: 2.6, ease: "sine.inOut" })
         .to(
           pot,
-          { filter: `drop-shadow(0 0 44px ${PALETTE.marigold}) drop-shadow(0 0 110px ${PALETTE.saffron}AA)`, duration: 2.2, ease: "sine.inOut" },
+          {
+            filter: `drop-shadow(0 0 44px ${PALETTE.marigold}) drop-shadow(0 0 110px ${PALETTE.saffron}AA)`,
+            duration: 2.6,
+            ease: "sine.inOut",
+            yoyo: true,
+            repeat: 1,
+          },
           0
-        ) as unknown as gsap.core.Tween;
+        );
+      potGlowTweenRef.current = idle as unknown as gsap.core.Tween;
     });
 
     return () => {
@@ -595,7 +833,54 @@ const OnamHero: React.FC<OnamHeroProps> = ({
   }, [prefersReducedMotion]);
 
   /* ================================================================ */
-  /*  STAGE 2 — click: pot cracks, bursts, reveal video plays           */
+  /*  STAGE 1b — the stick hits the pot                                 */
+  /* ================================================================ */
+  const runStickHit = useCallback(
+    (done: () => void) => {
+      const pot = potRef.current;
+      if (!pot || prefersReducedMotion) {
+        done();
+        return () => undefined;
+      }
+
+      const tl = gsap.timeline({ onComplete: done });
+
+      if (isMobile) {
+        const stick = mobileStickRef.current;
+        if (!stick) {
+          done();
+          return () => undefined;
+        }
+        // Stick flies in from the right, swings, and strikes the pot.
+        gsap.set(stick, { autoAlpha: 0, x: 260, y: -40, rotation: 70, transformOrigin: "100% 100%" });
+        tl.to(stick, { autoAlpha: 1, duration: 0.15 });
+        tl.to(stick, { x: 40, y: 0, rotation: 10, duration: 0.45, ease: "power3.in" }, "<");
+        tl.to(stick, { rotation: -18, duration: 0.08, ease: "power1.out" });
+        tl.to(pot, { x: -10, rotation: -4, duration: 0.08, ease: "power2.out" }, "<");
+        tl.to(pot, { x: 0, rotation: 0, duration: 0.3, ease: "elastic.out(1, 0.4)" });
+        tl.to(stick, { x: 120, rotation: 40, autoAlpha: 0, duration: 0.35, ease: "power2.in" }, "<");
+      } else {
+        const stick = cursorStickRef.current;
+        if (!stick) {
+          done();
+          return () => undefined;
+        }
+        // Wind up, swing through, recoil.
+        tl.to(stick, { rotation: -55, duration: 0.22, ease: "power2.out" });
+        tl.to(stick, { rotation: 22, duration: 0.1, ease: "power3.in" });
+        tl.to(pot, { x: -8, rotation: -3, duration: 0.06, ease: "power2.out" }, "<");
+        tl.to(stick, { rotation: 0, duration: 0.35, ease: "elastic.out(1, 0.5)" });
+        tl.to(pot, { x: 0, rotation: 0, duration: 0.25, ease: "power2.out" }, "<");
+        tl.to(stick, { autoAlpha: 0, duration: 0.3 }, "<0.1");
+      }
+
+      return () => tl.kill();
+    },
+    [isMobile, prefersReducedMotion]
+  );
+
+  /* ================================================================ */
+  /*  STAGE 2 — pot cracks, bursts, reveal video plays                  */
   /* ================================================================ */
   const runCrackSequence = useCallback(() => {
     const reveal = revealVideoRef.current;
@@ -605,17 +890,21 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     const burst = burstRef.current;
     const overlay = overlayRef.current;
     const button = crackButtonRef.current;
+    const wish = wishRef.current;
+    const greet = greetRef.current;
     if (!stage || !pot || !flash || !burst || !overlay) return;
 
     potGlowTweenRef.current?.kill();
     potGlowTweenRef.current = null;
+
+    // Bottom-left wish goes away the moment the pot is struck.
+    if (wish) gsap.to(wish, { autoAlpha: 0, y: 12, duration: 0.4, ease: "power2.in" });
 
     const playReveal = () => {
       if (!reveal) return;
       reveal.currentTime = 0;
       reveal.muted = revealVideoMuted;
       reveal.play().catch(() => {
-        // Autoplay with sound blocked — fall back to muted playback.
         reveal.muted = true;
         reveal.play().catch(() => undefined);
       });
@@ -627,9 +916,12 @@ const OnamHero: React.FC<OnamHeroProps> = ({
       onRevealComplete?.();
     };
 
-    /* ---- Reduced motion: simple cross-fade to the reveal video ---- */
     if (prefersReducedMotion) {
       const tl = gsap.timeline({ onComplete: finishReveal });
+      if (greet) {
+        tl.to(greet, { autoAlpha: 1, duration: 0.6 });
+        tl.to(greet, { autoAlpha: 0, duration: 0.6 }, "+=1.4");
+      }
       tl.add(playReveal);
       tl.set(reveal, { autoAlpha: 1, clipPath: "none", scale: 1 });
       tl.to([stage, overlay], { autoAlpha: 0, duration: 0.8 });
@@ -639,6 +931,7 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     const cracks = pot.querySelectorAll<SVGPathElement>("[data-crack]");
     const shards = burst.querySelectorAll<HTMLElement>("[data-burst]");
     const potShards = pot.querySelectorAll<SVGGraphicsElement>("[data-shard]");
+    const innerFlowers = pot.querySelectorAll<SVGGraphicsElement>("[data-inner]");
     const potLight = pot.querySelector<SVGElement>("[data-pot-light]");
     const potBase = pot.querySelector<SVGElement>("[data-pot-base]");
     const ropes = pot.querySelector<SVGElement>("[data-rope]");
@@ -653,28 +946,24 @@ const OnamHero: React.FC<OnamHeroProps> = ({
       onComplete: finishReveal,
     });
 
-    // Button fades away
     tl.to(button, { opacity: 0, y: 10, duration: 0.3 });
 
-    // Vibration on the rope (gentle → stronger)
-    tl.to(pot, { rotation: 1.2, duration: 0.05, repeat: 16, yoyo: true, ease: "sine.inOut" }, "<");
-    tl.to(pot, { rotation: -2.6, duration: 0.04, repeat: 22, yoyo: true, ease: "sine.inOut" }, "-=0.2");
+    // Vibration on the rope (shorter now — the stick already struck)
+    tl.to(pot, { rotation: 1.2, duration: 0.05, repeat: 10, yoyo: true, ease: "sine.inOut" }, "<");
+    tl.to(pot, { rotation: -2.6, duration: 0.04, repeat: 16, yoyo: true, ease: "sine.inOut" }, "-=0.15");
 
-    // Cracks draw on, golden light leaks through
-    tl.to(cracks, { opacity: 1, strokeDashoffset: 0, duration: 0.9, stagger: 0.12, ease: "power1.inOut" }, "-=0.9");
+    tl.to(cracks, { opacity: 1, strokeDashoffset: 0, duration: 0.7, stagger: 0.1, ease: "power1.inOut" }, "-=0.7");
     tl.to(
       pot,
       {
         filter: `drop-shadow(0 0 40px ${PALETTE.marigold}) drop-shadow(0 0 90px ${PALETTE.saffron}AA)`,
-        duration: 0.8,
+        duration: 0.6,
       },
-      "-=0.5"
+      "-=0.4"
     );
-    // Light starts leaking through the seams
-    tl.to(potLight, { opacity: 0.9, duration: 0.6, ease: "power2.in" }, "-=0.6");
-    tl.to(pot, { rotation: 0, scale: 1.04, duration: 0.3, ease: "power1.in" });
+    tl.to(potLight, { opacity: 0.9, duration: 0.5, ease: "power2.in" }, "-=0.5");
+    tl.to(pot, { rotation: 0, scale: 1.04, duration: 0.25, ease: "power1.in" });
 
-    // Burst: the SVG shards are thrown outward from the pot centre, light floods out
     tl.addLabel("burst");
     tl.set(potBase, { opacity: 0 }, "burst");
     tl.to(ropes, { opacity: 0, y: -40, duration: 0.6, ease: "power2.in" }, "burst+=0.2");
@@ -692,6 +981,34 @@ const OnamHero: React.FC<OnamHeroProps> = ({
       "burst"
     );
     tl.to(potShards, { opacity: 0, duration: 0.5, ease: "power2.in" }, "burst+=0.45");
+
+    // Flowers from inside the pot spill upward and outward
+    tl.set(innerFlowers, { opacity: 1 }, "burst");
+    tl.to(
+      innerFlowers,
+      {
+        x: (_i, el) => (Number(el.dataset.cx) - POT_CENTER.x) * gsap.utils.random(1.6, 3.2) + gsap.utils.random(-60, 60),
+        y: (_i, el) => (Number(el.dataset.cy) - POT_CENTER.y) * gsap.utils.random(0.8, 1.6) - gsap.utils.random(140, 320),
+        rotation: () => gsap.utils.random(-300, 300),
+        scale: () => gsap.utils.random(0.9, 1.6),
+        svgOrigin: (_i, el) => `${el.dataset.cx} ${el.dataset.cy}`,
+        duration: 0.9,
+        ease: "expo.out",
+      },
+      "burst"
+    );
+    tl.to(
+      innerFlowers,
+      {
+        y: "+=260",
+        rotation: "+=120",
+        duration: 1.2,
+        ease: "power2.in",
+      },
+      "burst+=0.5"
+    );
+    tl.to(innerFlowers, { opacity: 0, duration: 0.5, ease: "power2.in" }, "burst+=1.0");
+
     tl.to(potLight, { opacity: 1, scale: 2.4, svgOrigin: `${POT_CENTER.x} ${POT_CENTER.y}`, duration: 0.5, ease: "power3.out" }, "burst");
     tl.to(potLight, { opacity: 0, duration: 0.6 }, "burst+=0.5");
     tl.to(cracks, { opacity: 0, duration: 0.15 }, "burst");
@@ -712,23 +1029,36 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     tl.to(shards, { opacity: 0, duration: 0.6, stagger: { each: 0.004 } }, "burst+=0.8");
     tl.fromTo(flash, { opacity: 0 }, { opacity: 1, duration: 0.18, ease: "power1.in" }, "burst+=0.05");
 
-    // Reveal video scales from the centre (~1.3s)
-    tl.add(playReveal, "burst+=0.2");
+    // Centred "Happy Onam!" greeting rides the golden flash
+    if (greet) {
+      const greetLines = greet.querySelectorAll<HTMLElement>("[data-greet-line]");
+      tl.set(greet, { autoAlpha: 1 }, "burst+=0.15");
+      tl.fromTo(
+        greetLines,
+        { opacity: 0, y: 30, scale: 0.9 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.8, stagger: 0.15, ease: "back.out(1.6)" },
+        "burst+=0.15"
+      );
+      tl.to(greetLines, { opacity: 0, y: -24, scale: 1.05, duration: 0.6, stagger: 0.08, ease: "power2.in" }, "burst+=2.3");
+      tl.set(greet, { autoAlpha: 0 }, "burst+=3.1");
+    }
+
+    // Reveal video (muted) scales in once the greeting has had its moment
+    tl.add(playReveal, "burst+=2.2");
     tl.set(
       reveal,
       { autoAlpha: 1, clipPath: "circle(0% at 50% 50%)", scale: 1.18, transformOrigin: "50% 50%" },
-      "burst+=0.2"
+      "burst+=2.2"
     );
-    tl.to(flash, { opacity: 0, duration: 0.9, ease: "power2.out" }, "burst+=0.25");
-    tl.to(overlay, { opacity: 0, duration: 0.8 }, "burst+=0.3");
-    tl.to(reveal, { clipPath: "circle(120% at 50% 50%)", scale: 1, duration: 1.3, ease: "expo.inOut" }, "burst+=0.3");
+    tl.to(flash, { opacity: 0, duration: 2.0, ease: "power2.out" }, "burst+=0.4");
+    tl.to(overlay, { opacity: 0, duration: 0.8 }, "burst+=2.3");
+    tl.to(reveal, { clipPath: "circle(120% at 50% 50%)", scale: 1, duration: 1.3, ease: "expo.inOut" }, "burst+=2.3");
     tl.to(stage, { autoAlpha: 0, duration: 0.3 }, "burst+=1.4");
     tl.set(reveal, { clearProps: "clipPath,transform" });
 
     return () => tl.kill();
   }, [isMobile, onRevealComplete, prefersReducedMotion, revealVideoMuted]);
 
-  // Pot hangs in as soon as the component mounts.
   useEffect(() => {
     setIsPotReady(true);
   }, []);
@@ -741,16 +1071,25 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     };
   }, [isPotReady, runPotEntrance]);
 
-  // User cracks the pot → burst + reveal (once).
+  // User cracks the pot → stick hit → burst + reveal (once).
   const handleCrack = useCallback(() => {
     if (hasCrackedRef.current || !isPotReady) return;
     hasCrackedRef.current = true;
-    setIsExploding(true);
+    potGlowTweenRef.current?.kill();
+    potGlowTweenRef.current = null;
+    setIsHitting(true);
   }, [isPotReady]);
 
   useEffect(() => {
+    if (!isHitting) return;
+    const cleanup = runStickHit(() => setIsExploding(true));
+    return () => {
+      if (typeof cleanup === "function") cleanup();
+    };
+  }, [isHitting, runStickHit]);
+
+  useEffect(() => {
     if (!isExploding) return;
-    // Wait one frame so burst shards are in the DOM before the timeline queries them.
     let cleanup: (() => void) | void;
     const raf = window.requestAnimationFrame(() => {
       cleanup = runCrackSequence();
@@ -785,6 +1124,9 @@ const OnamHero: React.FC<OnamHeroProps> = ({
 
     const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
 
+    // Wish stays hidden while the poster is up.
+    if (wishRef.current) tl.set(wishRef.current, { autoAlpha: 0 });
+
     if (prefersReducedMotion) {
       tl.to(poster, { autoAlpha: 1, duration: 0.8 });
       tl.to(reveal, { autoAlpha: 0, duration: 0.8 }, "<");
@@ -793,10 +1135,8 @@ const OnamHero: React.FC<OnamHeroProps> = ({
       };
     }
 
-    // Poster fades in with a slow cinematic settle, video fades under it
     tl.fromTo(poster, { autoAlpha: 0, scale: 1.06 }, { autoAlpha: 1, scale: 1, duration: 1.6, ease: "power3.out" });
     tl.to(reveal, { autoAlpha: 0, duration: 1.0 }, "<0.4");
-    // Petals return, now layered above the poster
     tl.to(petalsRef.current, { opacity: 1, duration: 1.2 }, "-=0.8");
 
     return () => {
@@ -804,7 +1144,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     };
   }, [isPosterShown, prefersReducedMotion]);
 
-  // Reload the reveal video if the device class changes before reveal.
   useEffect(() => {
     const r = revealVideoRef.current;
     if (!r || isRevealed) return;
@@ -825,16 +1164,20 @@ const OnamHero: React.FC<OnamHeroProps> = ({
     [burstCount]
   );
 
+  const potInteractive = isPotReady && !isHitting && !isExploding;
+
   return (
     <section
       ref={sectionRef}
-      className={`relative isolate h-[100svh] min-h-[560px] w-full overflow-hidden bg-[#0B1410] text-white ${className}`}
-      style={{ fontFamily: bodyFont }}
+      className={`relative isolate h-[100svh] min-h-[560px] w-full overflow-hidden text-white ${className}`}
+      style={{
+        fontFamily: bodyFont,
+        cursor: useStickCursor ? "none" : undefined,
+        background: `radial-gradient(ellipse at 50% 40%, ${PALETTE.green} 0%, ${PALETTE.greenDeep} 60%, ${PALETTE.ink} 100%)`,
+      }}
       aria-label={ONAM_SHARED.ariaLabel}
     >
-      {/* ---------------------------------------------------------- */}
-      {/* 1. BACKGROUND VIDEO                                         */}
-      {/* ---------------------------------------------------------- */}
+      {/* 1. BACKGROUND VIDEO */}
       <video
         ref={videoRef}
         key={videoSrc}
@@ -853,26 +1196,21 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         <source src={videoSrc} type="video/mp4" />
       </video>
 
-      {/* ---------------------------------------------------------- */}
-      {/* 1a. CINEMATIC OVERLAY (keeps the pot readable on the video)  */}
-      {/* ---------------------------------------------------------- */}
+      {/* 1a. CINEMATIC OVERLAY */}
       <div
         ref={overlayRef}
         className="pointer-events-none absolute inset-0 z-10"
         style={{
           opacity: 0,
-          background: `radial-gradient(ellipse at 50% 30%, rgba(233,169,58,0.14) 0%, rgba(11,20,16,0) 55%), linear-gradient(180deg, rgba(11,20,16,0.45) 0%, rgba(11,20,16,0.25) 45%, rgba(11,20,16,0.65) 100%)`,
+          background: `radial-gradient(ellipse at 50% 30%, rgba(247,194,26,0.16) 0%, ${inkA(0)} 55%), linear-gradient(180deg, ${inkA(0.45)} 0%, ${inkA(0.22)} 45%, ${inkA(0.7)} 100%)`,
         }}
       />
-      {/* faint vignette */}
       <div
         className="pointer-events-none absolute inset-0 z-10"
-        style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.45) 100%)" }}
+        style={{ background: `radial-gradient(ellipse at center, ${inkA(0)} 55%, ${inkA(0.55)} 100%)` }}
       />
 
-      {/* ---------------------------------------------------------- */}
-      {/* 1b. REVEAL VIDEO (full-screen, shown after the pot cracks)  */}
-      {/* ---------------------------------------------------------- */}
+      {/* 1b. REVEAL VIDEO */}
       <video
         ref={revealVideoRef}
         key={revealSrc}
@@ -888,16 +1226,13 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         <source src={revealSrc} type="video/mp4" />
       </video>
 
-      {/* ---------------------------------------------------------- */}
-      {/* 1c. FINAL POSTER (full-screen, after the reveal video ends)  */}
-      {/* ---------------------------------------------------------- */}
+      {/* 1c. FINAL POSTER */}
       <div
         ref={posterRef}
         className="absolute inset-0 z-[36] will-change-transform"
         style={{ opacity: 0, visibility: "hidden" }}
         aria-hidden={!isPosterShown}
       >
-        {/* Blurred, cover-fitted copy fills the screen behind the poster */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           key={`${finalPosterSrc}-bg`}
@@ -909,7 +1244,6 @@ const OnamHero: React.FC<OnamHeroProps> = ({
           draggable={false}
           loading="eager"
         />
-        {/* The poster itself — fully visible, never cropped */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           key={finalPosterSrc}
@@ -920,16 +1254,13 @@ const OnamHero: React.FC<OnamHeroProps> = ({
           draggable={false}
           loading="eager"
         />
-        {/* soft vignette so petals read against bright posters */}
         <div
           className="pointer-events-none absolute inset-0"
-          style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 60%, rgba(0,0,0,0.35) 100%)" }}
+          style={{ background: `radial-gradient(ellipse at center, ${inkA(0)} 60%, ${inkA(0.4)} 100%)` }}
         />
       </div>
 
-      {/* ---------------------------------------------------------- */}
-      {/* 3. FALLING PETALS                                           */}
-      {/* ---------------------------------------------------------- */}
+      {/* 3. FALLING PETALS */}
       <div
         ref={petalsRef}
         className={`pointer-events-none absolute inset-0 overflow-hidden ${isPosterShown ? "z-[38]" : "z-20"}`}
@@ -953,9 +1284,7 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         ))}
       </div>
 
-      {/* ---------------------------------------------------------- */}
-      {/* 11. POT STAGE (hidden until countdown completes)            */}
-      {/* ---------------------------------------------------------- */}
+      {/* 11. POT STAGE */}
       <div
         ref={potStageRef}
         className={`pointer-events-none absolute inset-0 z-40 flex items-start px-6 sm:px-10 lg:px-20 ${
@@ -964,9 +1293,8 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         style={{ opacity: 0, visibility: "hidden" }}
         aria-hidden="true"
       >
-        {/* Pot (clickable) — hangs from the top edge */}
         <div className="relative flex h-full flex-col items-center gap-4 md:gap-6">
-          {/* Burst particles (centred on the pot body, wherever it sits) */}
+          {/* Burst particles */}
           <div ref={burstRef} className="absolute left-1/2 top-[42%] h-0 w-0">
             {isExploding &&
               burstShapes.map((b) => (
@@ -987,10 +1315,21 @@ const OnamHero: React.FC<OnamHeroProps> = ({
               ))}
           </div>
 
+          {/* Mobile stick — flies in from the right on tap */}
+          {isMobile && (
+            <div
+              ref={mobileStickRef}
+              className="pointer-events-none absolute left-1/2 top-[34%] z-10 w-[72px] will-change-transform"
+              style={{ opacity: 0, visibility: "hidden" }}
+            >
+              <Stick className="h-auto w-full drop-shadow-[0_10px_18px_rgba(0,0,0,0.5)]" />
+            </div>
+          )}
+
           <div
             ref={potRef}
             role="button"
-            tabIndex={isPotReady && !isExploding ? 0 : -1}
+            tabIndex={potInteractive ? 0 : -1}
             aria-label={ONAM_SHARED.crackButtonLabel}
             onClick={handleCrack}
             onKeyDown={(e) => {
@@ -1000,9 +1339,13 @@ const OnamHero: React.FC<OnamHeroProps> = ({
               }
             }}
             className={`relative will-change-transform outline-none focus-visible:ring-2 focus-visible:ring-offset-4 focus-visible:ring-offset-transparent ${
-              isPotReady && !isExploding ? "pointer-events-auto cursor-pointer" : ""
-            }`}
-            style={{ opacity: 0, ["--tw-ring-color" as string]: PALETTE.marigold }}
+              potInteractive ? "pointer-events-auto" : ""
+            } ${potInteractive && !useStickCursor ? "cursor-pointer" : ""}`}
+            style={{
+              opacity: 0,
+              cursor: useStickCursor ? "none" : undefined,
+              ["--tw-ring-color" as string]: PALETTE.marigold,
+            }}
           >
             <ClayPot sizeClass={isMobile ? "h-[58svh] aspect-[300/520]" : "h-[68vh] aspect-[300/520]"} />
           </div>
@@ -1018,22 +1361,23 @@ const OnamHero: React.FC<OnamHeroProps> = ({
               ref={crackButtonRef}
               type="button"
               onClick={handleCrack}
-              disabled={!isPotReady || isExploding}
+              disabled={!potInteractive}
               className={`rounded-full border px-7 py-3 text-[0.7rem] md:text-[0.75rem] uppercase tracking-[0.35em] transition-colors duration-300 outline-none focus-visible:ring-2 ${
-                isPotReady && !isExploding ? "pointer-events-auto cursor-pointer" : ""
-              }`}
+                potInteractive ? "pointer-events-auto" : ""
+              } ${potInteractive && !useStickCursor ? "cursor-pointer" : ""}`}
               style={{
                 opacity: 0,
+                cursor: useStickCursor ? "none" : undefined,
                 borderColor: `${PALETTE.marigold}CC`,
                 color: PALETTE.jasmine,
-                background: "rgba(11,20,16,0.35)",
+                background: inkA(0.38),
                 backdropFilter: "blur(6px)",
                 WebkitBackdropFilter: "blur(6px)",
                 boxShadow: `0 0 30px ${PALETTE.marigold}40`,
                 ["--tw-ring-color" as string]: PALETTE.marigold,
               }}
               onMouseEnter={(e) => (e.currentTarget.style.background = `${PALETTE.marigold}33`)}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "rgba(11,20,16,0.35)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = inkA(0.38))}
             >
               {ONAM_SHARED.crackButtonLabel}
             </button>
@@ -1041,15 +1385,152 @@ const OnamHero: React.FC<OnamHeroProps> = ({
         </div>
       </div>
 
-      {/* ---------------------------------------------------------- */}
-      {/* Golden flash                                                */}
-      {/* ---------------------------------------------------------- */}
+      {/* 11b. CENTRED GREETING (after the break, before the video) */}
+      <div
+        ref={greetRef}
+        className="pointer-events-none absolute inset-0 z-[46] flex flex-col items-center justify-center px-6 text-center"
+        style={{ opacity: 0, visibility: "hidden" }}
+        aria-hidden="true"
+      >
+        <p
+          data-greet-line
+          className="leading-none text-[clamp(3.6rem,14vw,9rem)]"
+          style={{
+            fontFamily: scriptFont,
+            color: PALETTE.jasmine,
+            textShadow: `0 3px 0 ${PALETTE.marigold}, 0 6px 0 ${PALETTE.saffron}, 0 9px 0 ${PALETTE.vermilion}, 0 18px 50px rgba(0,0,0,0.45)`,
+          }}
+        >
+          {greetTitle}
+        </p>
+        <p
+          data-greet-line
+          className="mt-4 text-[0.7rem] uppercase tracking-[0.5em] sm:text-[0.85rem]"
+          style={{ color: PALETTE.ink }}
+        >
+          {greetSub}
+        </p>
+      </div>
+
+      {/* 12. HAPPY ONAM WISH (bottom-left) */}
+      <div
+        ref={wishRef}
+        className="pointer-events-none absolute bottom-6 left-5 z-[45] max-w-[62vw] sm:bottom-10 sm:left-10 lg:left-20"
+        style={{ opacity: 0 }}
+      >
+        <p
+          className="leading-none text-[clamp(2.4rem,7vw,4.6rem)]"
+          style={{
+            fontFamily: scriptFont,
+            color: PALETTE.marigold,
+            textShadow: `0 2px 0 ${PALETTE.saffron}, 0 10px 30px rgba(0,0,0,0.6)`,
+          }}
+        >
+          {wishTitle}
+        </p>
+        <p
+          className="mt-2 max-w-[34ch] text-[0.7rem] leading-relaxed tracking-[0.12em] sm:text-[0.8rem]"
+          style={{ color: `${PALETTE.cream}D9` }}
+        >
+          {wishSub}
+        </p>
+      </div>
+
+      {/* 13. NAV PILL (bottom-right) — label ⇄ arrow loop, scrolls to the programme */}
+      <button
+        type="button"
+        onClick={scrollToProgramme}
+        aria-label={navLabel}
+        className="group absolute bottom-6 right-5 z-[45] flex h-12 min-w-[48px] items-center justify-center overflow-hidden rounded-full border px-3 outline-none transition-colors duration-300 focus-visible:ring-2 sm:bottom-10 sm:right-10 sm:h-14 sm:px-4 lg:right-20"
+        style={{
+          borderColor: `${PALETTE.marigold}CC`,
+          background: inkA(0.42),
+          backdropFilter: "blur(8px)",
+          WebkitBackdropFilter: "blur(8px)",
+          boxShadow: `0 0 30px ${PALETTE.marigold}40`,
+          color: PALETTE.jasmine,
+          cursor: "pointer",
+          ["--tw-ring-color" as string]: PALETTE.marigold,
+        }}
+        onMouseEnter={(e) => (e.currentTarget.style.background = `${PALETTE.marigold}33`)}
+        onMouseLeave={(e) => (e.currentTarget.style.background = inkA(0.42))}
+      >
+        <span className="relative flex h-full min-w-[7.5rem] items-center justify-center sm:min-w-[9.5rem]">
+          <span
+            ref={navTextRef}
+            className="absolute inset-0 flex items-center justify-center whitespace-nowrap text-[0.62rem] uppercase tracking-[0.3em] sm:text-[0.7rem]"
+          >
+            {navLabel}
+          </span>
+          <span ref={navArrowRef} className="absolute inset-0 flex items-center justify-center" style={{ opacity: 0 }}>
+            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke={PALETTE.marigold} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 4v16" />
+              <path d="M5 13l7 7 7-7" />
+            </svg>
+          </span>
+        </span>
+      </button>
+
+      {/* 13b. MUTE / UNMUTE (top-right) */}
+      {bgMusic && (
+        <button
+          type="button"
+          onClick={toggleMute}
+          aria-label={isMuted ? ONAM_SHARED.unmuteLabel : ONAM_SHARED.muteLabel}
+          aria-pressed={isMuted}
+          className="absolute right-5 top-5 z-[70] flex h-11 w-11 items-center justify-center rounded-full border outline-none transition-colors duration-300 focus-visible:ring-2 sm:right-10 sm:top-8 lg:right-20"
+          style={{
+            borderColor: `${PALETTE.marigold}CC`,
+            background: inkA(0.42),
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+            boxShadow: `0 0 24px ${PALETTE.marigold}40`,
+            color: PALETTE.jasmine,
+            cursor: "pointer",
+            ["--tw-ring-color" as string]: PALETTE.marigold,
+          }}
+        >
+          {isMuted ? (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4V5z" />
+              <path d="M22 9l-6 6M16 9l6 6" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4V5z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+            </svg>
+          )}
+          {/* tiny equaliser pulse when music is audible */}
+          {isMusicPlaying && !isMuted && (
+            <span
+              className="absolute -bottom-1 -right-1 h-2.5 w-2.5 animate-pulse rounded-full"
+              style={{ background: PALETTE.marigold }}
+            />
+          )}
+        </button>
+      )}
+
+      {/* 14. STICK CURSOR (desktop) */}
+      {!isMobile && (
+        <div
+          ref={cursorStickRef}
+          className="pointer-events-none fixed left-0 top-0 z-[60] w-[70px] will-change-transform sm:w-[84px]"
+          style={{ opacity: 0, visibility: "hidden" }}
+          aria-hidden="true"
+        >
+          <Stick className="h-auto w-full drop-shadow-[0_12px_20px_rgba(0,0,0,0.55)]" />
+        </div>
+      )}
+
+      {/* Golden flash */}
       <div
         ref={flashRef}
         className="pointer-events-none absolute inset-0 z-50"
         style={{
           opacity: 0,
-          background: `radial-gradient(circle at 50% 50%, ${PALETTE.jasmine} 0%, ${PALETTE.marigold} 30%, ${PALETTE.saffron}CC 55%, rgba(11,20,16,0) 80%)`,
+          background: `radial-gradient(circle at 50% 50%, ${PALETTE.jasmine} 0%, ${PALETTE.marigold} 28%, ${PALETTE.saffron}DD 50%, ${PALETTE.vermilion}99 66%, ${inkA(0)} 82%)`,
         }}
         aria-hidden="true"
       />

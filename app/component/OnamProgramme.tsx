@@ -3,24 +3,30 @@
 /**
  * OnamProgramme.tsx
  * ------------------------------------------------------------------
- * Event programme section — a web version of the printed invitation:
+ * Event programme section — web version of the printed invitation.
  *
- *   BRAND · PRESENTS
+ *   [ brand logo image ]
+ *   — PRESENTS —
  *   [ ornate medallion: event title + edition number ]
  *   Onam Celebration 2026
  *   Activities  |  Date / Time / Venue / Dress code
  *   closing lines · Happy Onam! · Team name
+ *   — IN ASSOCIATION WITH —  [ partner logos ]
+ *   pookalam
  *
- * Deep teal ground, gold + magenta medallion, cream line-art of a Kerala
- * backwater scene along the bottom, and a pookalam at the foot.
- * Everything scroll-reveals with GSAP ScrollTrigger.
+ * CHANGES IN THIS VERSION
+ *  • Brand text wordmark removed → dedicated logo image slot (`brandLogo`).
+ *  • New partners strip at the bottom (`partners` array of logos).
+ *  • Fonts (Great Vibes / Baloo Chettan 2 / Manrope) are loaded from Google
+ *    Fonts automatically (`loadFonts` prop). Set it to false if you load
+ *    them yourself via next/font.
+ *  • Fixed alignment: subtitle + year wrap cleanly on mobile, the
+ *    activities/details columns are balanced around the centre divider on
+ *    desktop and stacked with a horizontal rule on mobile.
  *
  * Dependencies: react, gsap, tailwindcss
- * Fonts: a script face for the hand-lettered lines ("Great Vibes" /
- * "Allura" / "Dancing Script" all work), a clean sans for body text, and
- * a Malayalam-capable display face for the title (e.g. "Noto Sans Malayalam",
- * "Manjari", "Baloo Chettan 2"). Load them via next/font or <link> and pass
- * the family names in through props if they differ.
+ * Put logo files in /public (e.g. /public/logos/mindstory.png) and
+ * reference them as "/logos/mindstory.png".
  * ------------------------------------------------------------------
  */
 
@@ -36,9 +42,18 @@ if (typeof window !== "undefined") {
 /*  CONFIG — edit the programme content here                          */
 /* ================================================================== */
 
+export interface PartnerLogo {
+  name: string;
+  /** Path to the logo (png/svg/webp). */
+  logo: string;
+  /** Optional link. */
+  href?: string;
+}
+
 export const PROGRAMME_CONTENT = {
+  /** Main brand logo shown at the very top. */
+  brandLogo: "https://mindstory.in/wp-content/uploads/Model_B_LOGO_MS2-3-png.avif",
   brandName: "Mindstory",
-  brandTagline: "Digital Partner",
   presentsLabel: "Presents",
   /** Main title inside the medallion (Malayalam/any script). */
   eventTitle: "ആരവം",
@@ -68,6 +83,13 @@ export const PROGRAMME_CONTENT = {
   tagline: "Let's make this Onam a celebration to remember.",
   signoff: "Happy Onam!",
   team: "Team Mindstory",
+  partnersLabel: "In association with",
+  partners: [
+    { name: "Partner One", logo: "https://21fiftyone.com/logo/2151-logo.png", href: "https://example.com" },
+    { name: "Partner Two", logo: "https://viralcatmeow.com/assets/New-images/logo/Asset-4.svg" },
+    { name: "Partner Three", logo: "https://mpxcode.com/_next/static/media/myndpixel.843680e1.png" },
+    { name: "Partner Four", logo: "https://seorankbird.com/wp-content/uploads/2026/03/cropped-Rankbird-Logo-10-2-scaled-3.png" },
+  ] as PartnerLogo[],
 } as const;
 
 /* ================================================================== */
@@ -80,10 +102,10 @@ export interface ProgrammeDetail {
 }
 
 export interface OnamProgrammeProps {
-  brandName?: string;
-  brandTagline?: string;
-  /** Optional brand logo (svg/png). If given it replaces the text wordmark. */
+  /** Brand logo image (required for the header). */
   brandLogo?: string;
+  /** Alt text for the logo. */
+  brandName?: string;
   presentsLabel?: string;
   eventTitle?: string;
   edition?: string;
@@ -97,12 +119,17 @@ export interface OnamProgrammeProps {
   tagline?: string;
   signoff?: string;
   team?: string;
+  partnersLabel?: string;
+  /** Partner / sponsor logos shown at the bottom. Pass [] to hide. */
+  partners?: readonly PartnerLogo[];
   /** Script face for "Onam Celebration", "Activities", "Happy Onam!" */
   scriptFont?: string;
   /** Malayalam-capable display face for the medallion title. */
   titleFont?: string;
   /** Body sans-serif. */
   bodyFont?: string;
+  /** Inject the Google Fonts <link> for the default faces. Default true. */
+  loadFonts?: boolean;
   className?: string;
   id?: string;
 }
@@ -125,6 +152,9 @@ const C = {
   line: "rgba(246,239,221,0.28)",
 } as const;
 
+const GOOGLE_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Great+Vibes&family=Baloo+Chettan+2:wght@700;800&family=Manrope:wght@300;400;500;700&display=swap";
+
 /* ================================================================== */
 /*  DECORATIVE SVGS                                                   */
 /* ================================================================== */
@@ -134,9 +164,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Ornate gold medallion with magenta disc; title + edition are HTML on top. */
 const Medallion: React.FC = () => {
-  // filigree around the ring
   const scrolls = Array.from({ length: 8 }, (_, i) => i * 45);
-  // dotted bead ring
   const beads = Array.from({ length: 48 }, (_, i) => {
     const a = (i / 48) * Math.PI * 2;
     return { x: r2(200 + Math.cos(a) * 158), y: r2(200 + Math.sin(a) * 158) };
@@ -159,7 +187,6 @@ const Medallion: React.FC = () => {
         </filter>
       </defs>
 
-      {/* filigree scrolls */}
       <g fill="none" stroke="url(#prg-gold)" strokeWidth="3" strokeLinecap="round" opacity="0.9">
         {scrolls.map((deg) => (
           <g key={deg} transform={`rotate(${deg} 200 200)`}>
@@ -170,21 +197,17 @@ const Medallion: React.FC = () => {
         ))}
       </g>
 
-      {/* outer gold ring */}
       <circle cx="200" cy="200" r="170" fill="none" stroke="url(#prg-gold)" strokeWidth="6" filter="url(#prg-shadow)" />
       <circle cx="200" cy="200" r="162" fill="none" stroke={C.goldDeep} strokeWidth="1.2" opacity="0.7" />
-      {/* bead ring */}
       {beads.map((b, i) => (
         <circle key={i} cx={b.x} cy={b.y} r="2.2" fill={C.goldPale} opacity="0.9" />
       ))}
       <circle cx="200" cy="200" r="150" fill="none" stroke="url(#prg-gold)" strokeWidth="3" />
 
-      {/* magenta disc */}
       <circle cx="200" cy="200" r="140" fill="url(#prg-disc)" filter="url(#prg-shadow)" />
       <circle cx="200" cy="200" r="140" fill="none" stroke={C.goldPale} strokeWidth="1.5" opacity="0.6" />
       <ellipse cx="170" cy="150" rx="70" ry="40" fill="#fff" opacity="0.06" />
 
-      {/* side stars */}
       {[-1, 1].map((s) => (
         <g key={s} transform={`translate(${200 + s * 196} 200)`} fill="url(#prg-gold)">
           <path d="M0 -10 L3 -3 L10 0 L3 3 L0 10 L-3 3 L-10 0 L-3 -3 Z" />
@@ -233,29 +256,24 @@ const Pookalam: React.FC<{ className?: string }> = ({ className }) => {
   );
 };
 
-/** Cream line-art: palm, backwater, boat, bunting. Kept deliberately sparse. */
+/** Cream line-art: palm, backwater, boat, bunting. */
 const SceneLines: React.FC = () => (
   <svg
     viewBox="0 0 1200 420"
     preserveAspectRatio="xMidYMax slice"
-    className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] w-full md:h-[52%]"
+    className="pointer-events-none absolute inset-x-0 bottom-0 h-[40%] w-full md:h-[46%]"
     aria-hidden="true"
   >
     <g fill="none" stroke={C.cream} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" opacity="0.42">
-      {/* palm */}
       <path d="M92 420 C 96 340, 104 280, 118 236" />
       <path d="M118 236 C 80 210, 40 214, 16 238 M118 236 C 90 196, 60 186, 24 196 M118 236 C 124 192, 150 166, 190 160 M118 236 C 150 200, 194 198, 228 214 M118 236 C 156 222, 200 236, 224 262" />
-      {/* water lines */}
       <path d="M0 332 Q 120 322, 240 332 T 480 332 T 720 332 T 960 332 T 1200 332" opacity="0.7" />
       <path d="M0 364 Q 150 354, 300 364 T 600 364 T 900 364 T 1200 364" opacity="0.5" />
       <path d="M0 396 Q 100 388, 200 396 T 400 396 T 600 396 T 800 396 T 1000 396 T 1200 396" opacity="0.35" />
-      {/* boat */}
       <path d="M60 300 C 70 316, 140 322, 230 318 C 300 316, 350 306, 372 292 C 330 304, 260 308, 200 306 C 140 304, 90 302, 60 300 Z" />
       <path d="M60 300 C 40 290, 34 276, 44 262" />
       <path d="M372 292 C 392 280, 396 266, 386 254" />
-      {/* roof line of a house */}
       <path d="M440 300 L 520 252 L 600 300 M 470 300 L 470 282 M 570 300 L 570 282 M 500 300 L 500 268 L 540 268 L 540 300" />
-      {/* bunting */}
       <path d="M760 180 Q 900 230, 1040 180 Q 1120 160, 1200 190" />
       {Array.from({ length: 12 }, (_, i) => {
         const t = i / 11;
@@ -263,10 +281,21 @@ const SceneLines: React.FC = () => (
         const y = r2(180 + Math.sin(t * Math.PI) * 44);
         return <path key={i} d={`M${r2(x - 9)} ${y} L${x} ${r2(y + 18)} L${r2(x + 9)} ${y}`} />;
       })}
-      {/* umbrella */}
       <path d="M1096 226 C 1080 200, 1060 196, 1040 220 M1068 212 L 1068 260 M1040 220 Q 1068 206, 1096 226" />
     </g>
   </svg>
+);
+
+/** Thin gold rule with a label in the middle: ── LABEL ── */
+const LabelRule: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = "" }) => (
+  <div
+    className={`flex items-center justify-center gap-3 text-[0.65rem] uppercase tracking-[0.45em] ${className}`}
+    style={{ color: C.creamDim }}
+  >
+    <span className="h-px w-10 shrink-0" style={{ background: C.line }} />
+    <span className="whitespace-nowrap">{children}</span>
+    <span className="h-px w-10 shrink-0" style={{ background: C.line }} />
+  </div>
 );
 
 /* ================================================================== */
@@ -274,9 +303,8 @@ const SceneLines: React.FC = () => (
 /* ================================================================== */
 
 const OnamProgramme: React.FC<OnamProgrammeProps> = ({
+  brandLogo = PROGRAMME_CONTENT.brandLogo,
   brandName = PROGRAMME_CONTENT.brandName,
-  brandTagline = PROGRAMME_CONTENT.brandTagline,
-  brandLogo,
   presentsLabel = PROGRAMME_CONTENT.presentsLabel,
   eventTitle = PROGRAMME_CONTENT.eventTitle,
   edition = PROGRAMME_CONTENT.edition,
@@ -290,27 +318,49 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
   tagline = PROGRAMME_CONTENT.tagline,
   signoff = PROGRAMME_CONTENT.signoff,
   team = PROGRAMME_CONTENT.team,
+  partnersLabel = PROGRAMME_CONTENT.partnersLabel,
+  partners = PROGRAMME_CONTENT.partners,
   scriptFont = '"Great Vibes", "Allura", "Dancing Script", cursive',
   titleFont = '"Baloo Chettan 2", "Manjari", "Noto Sans Malayalam", "Poppins", sans-serif',
   bodyFont = '"Manrope", "Inter", system-ui, sans-serif',
+  loadFonts = true,
   className = "",
   id = "programme",
 }) => {
   const rootRef = useRef<HTMLElement>(null);
 
+  /* ---- Load Google Fonts once (client only) ---- */
+  useEffect(() => {
+    if (!loadFonts) return;
+    if (document.querySelector(`link[href="${GOOGLE_FONTS_HREF}"]`)) return;
+    const pre1 = document.createElement("link");
+    pre1.rel = "preconnect";
+    pre1.href = "https://fonts.googleapis.com";
+    const pre2 = document.createElement("link");
+    pre2.rel = "preconnect";
+    pre2.href = "https://fonts.gstatic.com";
+    pre2.crossOrigin = "anonymous";
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = GOOGLE_FONTS_HREF;
+    document.head.append(pre1, pre2, link);
+  }, [loadFonts]);
+
+  /* ---- Scroll animations ---- */
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
-    // Read the preference inside the effect (client only) — reading it during
-    // render would differ between server and client.
     const prefersReducedMotion =
       "matchMedia" in window && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const ctx = gsap.context(() => {
       const blocks = gsap.utils.toArray<HTMLElement>("[data-reveal]");
+      const items = gsap.utils.toArray<HTMLElement>("[data-stagger-item]");
+      const partnerTiles = gsap.utils.toArray<HTMLElement>("[data-partner]");
+
       if (prefersReducedMotion) {
-        gsap.set(blocks, { opacity: 1, y: 0 });
+        gsap.set([...blocks, ...items, ...partnerTiles], { opacity: 1, x: 0, y: 0, scale: 1 });
         return;
       }
 
@@ -328,7 +378,6 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
         );
       });
 
-      // medallion: scale in + slow filigree rotation
       const medallion = root.querySelector<HTMLElement>("[data-medallion]");
       if (medallion) {
         gsap.fromTo(
@@ -344,22 +393,21 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
         );
       }
 
-      // activity bullets & detail rows stagger in
-      const items = gsap.utils.toArray<HTMLElement>("[data-stagger-item]");
-      gsap.fromTo(
-        items,
-        { opacity: 0, x: -14 },
-        {
-          opacity: 1,
-          x: 0,
-          duration: 0.7,
-          stagger: 0.06,
-          ease: "power2.out",
-          scrollTrigger: { trigger: "[data-stagger]", start: "top 80%", once: true },
-        }
-      );
+      if (items.length) {
+        gsap.fromTo(
+          items,
+          { opacity: 0, x: -14 },
+          {
+            opacity: 1,
+            x: 0,
+            duration: 0.7,
+            stagger: 0.06,
+            ease: "power2.out",
+            scrollTrigger: { trigger: "[data-stagger]", start: "top 80%", once: true },
+          }
+        );
+      }
 
-      // divider grows
       const rule = root.querySelector<HTMLElement>("[data-divider]");
       if (rule) {
         gsap.fromTo(
@@ -374,10 +422,28 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
           }
         );
       }
+
+      if (partnerTiles.length) {
+        gsap.fromTo(
+          partnerTiles,
+          { opacity: 0, y: 16, scale: 0.96 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.7,
+            stagger: 0.08,
+            ease: "power2.out",
+            scrollTrigger: { trigger: "[data-partners]", start: "top 88%", once: true },
+          }
+        );
+      }
     }, root);
 
     return () => ctx.revert();
   }, []);
+
+  const hasPartners = partners && partners.length > 0;
 
   return (
     <section
@@ -391,7 +457,7 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
       }}
       aria-labelledby={`${id}-title`}
     >
-      {/* subtle linen texture */}
+      {/* linen texture */}
       <div
         className="pointer-events-none absolute inset-0 opacity-[0.08] mix-blend-overlay"
         style={{
@@ -401,34 +467,24 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
       />
       <SceneLines />
 
-      <div className="relative mx-auto flex max-w-[680px] flex-col items-center px-6 pb-[46vw] pt-16 text-center sm:pb-64 md:pt-24 lg:pb-72">
-        {/* ---------- Brand ---------- */}
-        <div data-reveal className="flex flex-col items-center">
-          {brandLogo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={brandLogo} alt={brandName} className="h-12 w-auto object-contain md:h-14" draggable={false} />
-          ) : (
-            <div className="leading-none">
-              <span
-                className="text-[2.4rem] font-extrabold tracking-tight md:text-[3rem]"
-                style={{ color: C.gold, fontFamily: bodyFont }}
-              >
-                {brandName}
-              </span>
-              <div className="mt-1 text-[0.6rem] uppercase tracking-[0.32em]" style={{ color: C.cream }}>
-                {brandTagline}
-              </div>
-            </div>
-          )}
-          <div className="mt-5 flex items-center gap-3 text-[0.65rem] uppercase tracking-[0.5em]" style={{ color: C.creamDim }}>
-            <span className="h-px w-10" style={{ background: C.line }} />
-            {presentsLabel}
-            <span className="h-px w-10" style={{ background: C.line }} />
+      <div className="relative mx-auto flex w-full max-w-[720px] flex-col items-center px-5 pb-[48vw] pt-14 text-center sm:px-8 sm:pb-64 md:pt-20 lg:pb-72">
+        {/* ---------- Brand logo ---------- */}
+        <div data-reveal className="flex w-full flex-col items-center">
+          <div className="flex h-16 w-full max-w-[260px] items-center justify-center md:h-20 md:max-w-[300px]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={brandLogo}
+              alt={brandName}
+              className="max-h-full w-auto max-w-full object-contain"
+              draggable={false}
+              loading="eager"
+            />
           </div>
+          <LabelRule className="mt-5">{presentsLabel}</LabelRule>
         </div>
 
         {/* ---------- Medallion ---------- */}
-        <div data-medallion className="relative mt-8 aspect-square w-[min(78vw,380px)] md:mt-10">
+        <div data-medallion className="relative mt-8 aspect-square w-[min(76vw,380px)] md:mt-10">
           <Medallion />
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <h2
@@ -456,19 +512,26 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
         </div>
 
         {/* ---------- Subtitle ---------- */}
-        <p data-reveal className="mt-8 flex items-baseline gap-3 md:mt-10">
-          <span className="text-[clamp(2.2rem,8vw,3.4rem)] leading-none" style={{ fontFamily: scriptFont }}>
+        <p data-reveal className="mt-8 flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 md:mt-10">
+          <span
+            className="whitespace-nowrap text-[clamp(2.4rem,9vw,3.6rem)] leading-none"
+            style={{ fontFamily: scriptFont }}
+          >
             {subtitle}
           </span>
-          <span className="text-[clamp(1.1rem,4vw,1.6rem)] font-light tracking-wide">{year}</span>
+          <span className="text-[clamp(1.1rem,4vw,1.6rem)] font-light tracking-[0.08em]">{year}</span>
         </p>
 
         {/* ---------- Activities + Details ---------- */}
-        <div data-stagger className="mt-12 grid w-full grid-cols-1 gap-8 text-left sm:grid-cols-[1fr_auto_1fr] sm:gap-6 md:mt-14">
-          <div>
+        <div
+          data-stagger
+          className="mt-12 grid w-full max-w-[560px] grid-cols-1 gap-y-8 text-left sm:grid-cols-[1fr_1px_1fr] sm:gap-x-0 md:mt-14"
+        >
+          {/* Activities */}
+          <div className="mx-auto w-fit sm:mx-0 sm:w-auto sm:justify-self-end sm:pr-8 md:pr-10">
             <h3
               data-reveal
-              className="mb-5 text-[clamp(1.9rem,7vw,2.6rem)] leading-none"
+              className="mb-5 text-[clamp(2rem,7vw,2.7rem)] leading-none"
               style={{ fontFamily: scriptFont, color: C.gold }}
             >
               {activitiesLabel}
@@ -483,27 +546,44 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
             </ul>
           </div>
 
-          {/* vertical divider with end dots */}
-          <div className="relative hidden w-px self-stretch sm:block" aria-hidden="true">
-            <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full" style={{ background: C.gold }} />
+          {/* Divider — vertical on sm+, horizontal on mobile */}
+          <div className="relative hidden self-stretch sm:block" aria-hidden="true">
+            <span
+              className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full"
+              style={{ background: C.gold }}
+            />
             <span data-divider className="absolute inset-y-0 left-0 w-px" style={{ background: C.gold }} />
-            <span className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full" style={{ background: C.gold }} />
+            <span
+              className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full"
+              style={{ background: C.gold }}
+            />
+          </div>
+          <div className="relative mx-auto h-px w-40 sm:hidden" aria-hidden="true" style={{ background: C.gold }}>
+            <span
+              className="absolute -left-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
+              style={{ background: C.gold }}
+            />
+            <span
+              className="absolute -right-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full"
+              style={{ background: C.gold }}
+            />
           </div>
 
-          <dl className="space-y-5 sm:pt-2">
+          {/* Details */}
+          <dl className="mx-auto w-fit space-y-5 sm:mx-0 sm:w-auto sm:justify-self-start sm:pl-8 sm:pt-3 md:pl-10">
             {details.map((d) => (
               <div key={d.label} data-stagger-item>
-                <dt className="text-[0.98rem] md:text-[1.05rem]" style={{ color: C.gold }}>
+                <dt className="text-[0.95rem] tracking-wide md:text-[1rem]" style={{ color: C.gold }}>
                   {d.label}:
                 </dt>
-                <dd className="mt-0.5 text-[1.02rem] md:text-[1.1rem]">{d.value}</dd>
+                <dd className="mt-0.5 text-[1.02rem] font-medium md:text-[1.1rem]">{d.value}</dd>
               </div>
             ))}
           </dl>
         </div>
 
         {/* ---------- Closing ---------- */}
-        <div data-reveal className="mt-14 max-w-[32ch] text-[0.95rem] leading-relaxed md:mt-16 md:text-[1.02rem]">
+        <div data-reveal className="mt-14 max-w-[34ch] text-[0.95rem] leading-relaxed md:mt-16 md:text-[1.02rem]">
           <p>
             {noteLine1}
             <br />
@@ -524,6 +604,53 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
           </p>
           <p className="mt-3 text-[1.05rem] font-medium tracking-wide">{team}</p>
         </div>
+
+        {/* ---------- Partners ---------- */}
+        {hasPartners && (
+          <div data-partners className="mt-16 flex w-full flex-col items-center md:mt-20">
+            <LabelRule>{partnersLabel}</LabelRule>
+            <ul className="mt-6 flex w-full flex-wrap items-center justify-center gap-3 sm:gap-4">
+              {partners.map((p) => {
+                const tile = (
+                  <span
+                    className="flex h-[64px] w-[128px] items-center justify-center rounded-xl px-4 py-3 transition-transform duration-300 hover:-translate-y-0.5 sm:h-[72px] sm:w-[150px]"
+                    style={{
+                      background: "rgba(246,239,221,0.94)",
+                      boxShadow: `0 1px 0 ${C.goldPale} inset, 0 10px 24px rgba(0,0,0,0.25)`,
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.logo}
+                      alt={p.name}
+                      className="max-h-full w-auto max-w-full object-contain"
+                      draggable={false}
+                      loading="lazy"
+                    />
+                  </span>
+                );
+                return (
+                  <li key={p.name} data-partner>
+                    {p.href ? (
+                      <a
+                        href={p.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={p.name}
+                        className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+                        style={{ ["--tw-ring-color" as string]: C.gold, ["--tw-ring-offset-color" as string]: C.teal }}
+                      >
+                        {tile}
+                      </a>
+                    ) : (
+                      tile
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
 
       {/* ---------- Pookalam at the foot ---------- */}
@@ -533,4 +660,3 @@ const OnamProgramme: React.FC<OnamProgrammeProps> = ({
 };
 
 export default OnamProgramme;
-
